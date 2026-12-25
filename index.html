@@ -25,6 +25,7 @@
 </main>
 <section id="view" hidden>
   <canvas id="screen" tabindex="0" aria-label="원격 화면"></canvas>
+  <div id="cursor" aria-hidden="true" hidden></div>
   <nav id="bar" aria-label="원격 조종 메뉴">
     <span id="stat"></span>
     <button data-do="full">전체 화면</button>
@@ -39,6 +40,7 @@
     <label>마우스 <select id="mouse"><option value="0">자동</option><option value="1">일반</option><option value="2">게임</option></select></label>
     <label><input type="checkbox" id="mute"> 상대 PC 소리 끄기</label>
     <label><input type="checkbox" id="privacy"> 상대 PC 화면 가리기</label>
+    <button data-do="keys-han">한/영</button>
     <button data-do="keys-win">Windows 키</button>
     <button data-do="keys-alttab">Alt+Tab</button>
     <button data-do="cad">Ctrl+Alt+Del</button>

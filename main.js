@@ -140,7 +140,7 @@ function end(why) {
   setTimeout(() => me.pc.close(), 200);
   document.exitPointerLock?.();
   if (document.fullscreenElement) document.exitFullscreen();
-  $("view").hidden = $("menu").hidden = $("toast").hidden = true;
+  $("view").hidden = $("menu").hidden = $("toast").hidden = $("cursor").hidden = true;
   $("login").hidden = false;
   document.title = "twokdesk";
   note(why);
@@ -206,14 +206,21 @@ function message(me, m) {
     $("monitor").replaceChildren(...v.monitors.map((n, i) => new Option(n, i)));
   } else if (k === "Cursor") {
     me.hidden = !v.visible;
+    me.pos = [v.x, v.y];
     mouseMode();
+    drawCursor();
   } else if (k === "CursorShape") {
     const c = new OffscreenCanvas(v.w, v.h), g = c.getContext("2d"), d = g.createImageData(v.w, v.h);
     for (let i = 0; i < v.px.length; i += 4) [d.data[i], d.data[i + 1], d.data[i + 2], d.data[i + 3]] = [v.px[i + 2], v.px[i + 1], v.px[i], v.px[i + 3]];
     g.putImageData(d, 0, 0);
     c.convertToBlob().then((b) => {
       const r = new FileReader();
-      r.onload = () => (screen_.style.cursor = `url(${r.result}) ${v.hot[0]} ${v.hot[1]}, default`);
+      r.onload = () => {
+        screen_.style.cursor = `url(${r.result}) ${v.hot[0]} ${v.hot[1]}, default`;
+        me.hot = v.hot;
+        Object.assign($("cursor").style, { width: `${v.w}px`, height: `${v.h}px`, backgroundImage: `url(${r.result})` });
+        drawCursor();
+      };
       r.readAsDataURL(b);
     });
   } else if (k === "Notice") toast(v);
@@ -288,11 +295,26 @@ function mouseMode() {
 }
 const lock = () => screen_.requestPointerLock({ unadjustedMovement: true })?.catch?.(() => screen_.requestPointerLock());
 
-function at(e) {
+/** 원격 화면이 실제로 그려진 영역 */
+function area() {
   const r = screen_.getBoundingClientRect(), k = Math.min(r.width / screen_.width, r.height / screen_.height);
   const [w, h] = [screen_.width * k, screen_.height * k];
-  return { x: (e.clientX - r.left - (r.width - w) / 2) / w, y: (e.clientY - r.top - (r.height - h) / 2) / h };
+  return { x: r.left + (r.width - w) / 2, y: r.top + (r.height - h) / 2, w, h };
 }
+function at(e) {
+  const a = area();
+  return { x: (e.clientX - a.x) / a.w, y: (e.clientY - a.y) / a.h };
+}
+/** 브라우저는 게임 모드에서 커서를 숨기므로, 상대 커서가 보이는 상황이면 그 위치에 직접 그린다. */
+function drawCursor() {
+  const on = s?.pos && s.hot && !s.hidden && !!document.pointerLockElement;
+  $("cursor").hidden = !on;
+  if (!on) return;
+  const a = area();
+  $("cursor").style.transform = `translate(${a.x + s.pos[0] * a.w - s.hot[0]}px, ${a.y + s.pos[1] * a.h - s.hot[1]}px)`;
+}
+document.addEventListener("pointerlockchange", drawCursor);
+addEventListener("resize", drawCursor);
 screen_.onpointermove = (e) => {
   if (!s) return;
   if (document.pointerLockElement) (e.movementX || e.movementY) && send({ MouseRel: { dx: Math.round(e.movementX), dy: Math.round(e.movementY) } });
@@ -331,8 +353,19 @@ const KEYS = Object.fromEntries((
   "F1 3b F2 3c F3 3d F4 3e F5 3f F6 40 F7 41 F8 42 F9 43 F10 44 NumLock x45 ScrollLock 46 Numpad7 47 Numpad8 48 Numpad9 49 NumpadSubtract 4a " +
   "Numpad4 4b Numpad5 4c Numpad6 4d NumpadAdd 4e Numpad1 4f Numpad2 50 Numpad3 51 Numpad0 52 NumpadDecimal 53 IntlBackslash 56 F11 57 F12 58 " +
   "NumpadEnter x1c ControlRight x1d NumpadDivide x35 PrintScreen x37 AltRight x38 Home x47 ArrowUp x48 PageUp x49 ArrowLeft x4b ArrowRight x4d " +
-  "End x4f ArrowDown x50 PageDown x51 Insert x52 Delete x53 MetaLeft x5b MetaRight x5c ContextMenu x5d Lang1 x38 Lang2 x1d"
+  "End x4f ArrowDown x50 PageDown x51 Insert x52 Delete x53 ContextMenu x5d"
 ).split(" ").reduce((a, v, i, l) => (i % 2 ? [...a, [l[i - 1], v]] : a), []).map(([k, v]) => [k, { scan: parseInt(v.replace(/[x_]/g, ""), 16), ext: v[0] === "x" }]));
+
+// 한/영, 한자, Windows 키는 키보드마다 스캔 코드가 달라 키 이름(0x100 + 가상 키)으로 보낸다. (src/input.rs의 BY_NAME)
+Object.assign(KEYS, { Hangul: { scan: 0x115, ext: false }, Hanja: { scan: 0x119, ext: false }, MetaLeft: { scan: 0x15b, ext: true }, MetaRight: { scan: 0x15c, ext: true } });
+
+/** 어느 키인지. 한국어 키보드의 한/영은 브라우저에 따라 Lang1, 오른쪽 Alt, HangulMode로 다르게 온다. */
+function nameOf(e, korean) {
+  if (e.key === "HangulMode" || e.code === "Lang1" || e.keyCode === 21 || (korean && e.code === "AltRight")) return "Hangul";
+  if (e.key === "HanjaMode" || e.code === "Lang2" || e.keyCode === 25) return "Hanja";
+  return e.code;
+}
+const korean = navigator.languages.some((l) => l.startsWith("ko"));
 
 const key = (code, down) => KEYS[code] && send({ Key: { ...KEYS[code], down } });
 const typing = (e) => !s || (e.target !== screen_ && e.target !== document.body);
@@ -342,7 +375,8 @@ addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === "KeyQ") return end("연결을 끝냈습니다.");
   if (e.ctrlKey && e.code === "KeyV" && !e.repeat) return paste(e);
   // 한/영과 한자 키는 떼는 신호가 오지 않는 브라우저가 있어 바로 뗀다.
-  if (e.code === "Lang1" || e.code === "Lang2") return e.repeat || (key(e.code, true), key(e.code, false));
+  const k = nameOf(e, korean);
+  if (k === "Hangul" || k === "Hanja") return e.repeat || (key(k, true), key(k, false));
   s.held.add(e.code);
   key(e.code, true);
 }, true);
@@ -396,6 +430,7 @@ $("view").addEventListener("click", async (e) => {
       await navigator.keyboard?.lock?.().catch(() => {});
     }
   }
+  if (a === "keys-han") key("Hangul", true);
   if (a === "keys-win") chord("MetaLeft");
   if (a === "keys-alttab") chord("AltLeft", "Tab");
   if (a === "cad") send({ Power: "CtrlAltDel" });
