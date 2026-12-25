@@ -52,7 +52,7 @@ async function connect(id, pw, audio) {
   const card = JSON.stringify({ addrs: [], web: { n, sdp } });
   const ws = new WebSocket(`${SERVER}/r/${c.room()}/client`);
   ws.binaryType = "arraybuffer";
-  let timer, limit;
+  let timer, limit, proved, answered;
   try {
     await new Promise((ok, no) => {
       ws.onerror = () => no("주소 교환 서버에 연결하지 못했습니다.");
@@ -68,11 +68,15 @@ async function connect(id, pw, audio) {
         if (st.startsWith("wait:")) return no(`여러 번 틀려 잠겼습니다. ${Math.ceil(st.slice(5) / 60)}분 뒤에 다시 시도해 주세요.`);
         const t = c.take_card();
         const w = t && JSON.parse(t).web;
+        if (t) proved ??= now();
+        if (w?.n === n) answered = true;
+        // 비밀번호는 맞는데 브라우저용 답이 계속 없으면 상대 프로그램이 예전 버전이다.
+        if (proved && !answered && now() - proved > 8e6) return no("상대 PC의 twokdesk가 브라우저 접속을 지원하지 않는 예전 버전입니다. 상대 PC에서 새 twokdesk.exe로 바꿔 주세요.");
         if (t) note("비밀번호를 확인했습니다. 연결하는 중…");
         if (w?.n === n && !pc.remoteDescription && pc.signalingState === "have-local-offer") await pc.setRemoteDescription({ type: "answer", sdp: w.sdp }).catch((x) => no(x.message));
       };
       dc.onopen = ok;
-      limit = setTimeout(() => no(c.status() === "ready" ? "비밀번호는 맞지만 두 네트워크가 직접 연결되지 않습니다. 다른 네트워크에서 시도해 주세요." : "상대 PC를 찾지 못했습니다. 아이디와, 상대 PC에서 twokdesk가 켜져 있는지 확인해 주세요."), 20000);
+      limit = setTimeout(() => no(c.status() === "ready" ? `비밀번호는 맞지만 통로가 열리지 않습니다. ${/ srflx /.test(sdp) ? "" : "지금 네트워크가 UDP 통신을 막고 있는 것 같습니다. "}다른 네트워크(휴대폰 테더링 등)에서 시도해 주세요.` : "상대 PC를 찾지 못했습니다. 아이디와, 상대 PC에서 twokdesk가 켜져 있는지 확인해 주세요."), 20000);
     });
   } catch (e) {
     throw done(e);
