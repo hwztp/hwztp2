@@ -336,6 +336,14 @@ export class Frame {
     }
 }
 if (Symbol.dispose) Frame.prototype[Symbol.dispose] = Frame.prototype.free;
+
+/**
+ * @returns {number}
+ */
+export function version() {
+    const ret = wasm.version();
+    return ret >>> 0;
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

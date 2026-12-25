@@ -1,4 +1,4 @@
-import init, { Client } from "./twokdesk_web.js";
+import init, { Client, version } from "./twokdesk_web.js";
 
 // 주소 교환 서버 (src/nat.rs의 SERVER와 같아야 한다)
 const SERVER = "wss://twokdesk-signal.hwztp.workers.dev";
@@ -7,6 +7,7 @@ const now = () => performance.now() * 1000;
 const screen_ = $("screen");
 const ctx = screen_.getContext("2d", { alpha: false, desynchronized: true });
 const ready = init();
+ready.then(() => ($("ver").textContent = `버전 ${version()}`));
 /** 지금 접속. 없으면 null */
 let s = null;
 
@@ -118,6 +119,10 @@ function pump(me) {
   c.tick(now());
   if (c.connected() && !me.set) {
     me.set = { monitor: 0, fps: 60, max_mbps: 20, height: 0, mute_host: false, privacy: false, lock_on_end: false };
+    // 메뉴에는 지난 접속에서 고른 값이 남아 있을 수 있어 실제 설정에 맞춘다.
+    [$("height").value, $("fps").value, $("mbps").value] = [me.set.height, me.set.fps, me.set.max_mbps];
+    $("mute").checked = $("privacy").checked = false;
+    send({ Version: version() });
     send({ Hello: { name: "브라우저", monitors: [], mac: "", service: false } });
     send({ Set: me.set });
   }
@@ -201,8 +206,13 @@ function decode(me, f) {
 
 function message(me, m) {
   const [k, v] = typeof m === "string" ? [m] : Object.entries(m)[0];
-  if (k === "Hello") {
+  if (k === "Version") me.version = v;
+  else if (k === "Hello") {
     me.name = v.name;
+    // 버전을 보내지 않는 예전 프로그램은 1로 본다. (src/proto.rs의 VERSION)
+    const host = me.version ?? 1;
+    if (host < version()) toast(`상대 PC의 twokdesk가 예전 버전입니다. (상대 PC ${host}, 이 페이지 ${version()}) 상대 PC의 twokdesk.exe를 새 파일로 바꾸고 다시 켜 주세요.`);
+    if (host > version()) toast(`이 페이지가 예전 버전입니다. (상대 PC ${host}, 이 페이지 ${version()}) Ctrl+F5로 새로 고침해 주세요.`);
     $("monitor").replaceChildren(...v.monitors.map((n, i) => new Option(n, i)));
   } else if (k === "Cursor") {
     me.hidden = !v.visible;
